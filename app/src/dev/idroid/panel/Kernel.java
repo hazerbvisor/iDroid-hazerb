@@ -77,6 +77,7 @@ final class Kernel {
         // Hardware rendering, where the GPU's host starts.
         Device device = Device.current(c);
         PhoneDisplay display = null;
+        MacDisplay mac = null;
         if (device == Device.PHONE) {
             android.content.SharedPreferences prefs = c.getSharedPreferences(PhoneDisplay.PREFS, Context.MODE_PRIVATE);
             try {
@@ -90,13 +91,20 @@ final class Kernel {
                 cmd.add(display.spec());
             }
         } else if (device == Device.MAC) {
-            int[] geom = Device.macPanelGeometry(c);
+            // Snapshot once, even if Settings or the Android display changes during startup.
+            int scale = c.getSharedPreferences(MacDisplay.PREFS, Context.MODE_PRIVATE)
+                    .getInt(MacDisplay.SCALE, 100);
+            try {
+                mac = Device.macPanelGeometry(c).scaled(scale).effective(extra);
+            } catch (IllegalArgumentException e) {
+                return launchFailed(c, boot, "Invalid Mac display option", e);
+            }
             cmd.add("--panel");
-            cmd.add(geom[0] + "x" + geom[1] + "@" + geom[2]);
+            cmd.add(mac.spec());
             cmd.add("--touch-rotate");
             cmd.add("0");
         }
-        java.util.List<String> gpu = Gpu.start(c, home, display);
+        java.util.List<String> gpu = Gpu.start(c, home, display, mac);
         cmd.addAll(gpu);
         if (device.ios() && gpu.isEmpty()) {
             // Drawn on the CPU, going Home from an app can abort backboardd ("found !=

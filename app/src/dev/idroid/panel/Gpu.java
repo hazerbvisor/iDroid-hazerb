@@ -91,7 +91,7 @@ final class Gpu {
      * server compositing on the CPU (`--gpu-not backboardd`; the translator refuses the
      * two-plane blends it composites with).
      */
-    static List<String> start(Context c, File home, PhoneDisplay display) {
+    static List<String> start(Context c, File home, PhoneDisplay display, MacDisplay mac) {
         String libs = c.getApplicationInfo().nativeLibraryDir;
         File host = new File(libs, HOST);
         if (!host.exists() || new File(home, "no-gpu").exists()) return Collections.emptyList();
@@ -126,9 +126,8 @@ final class Gpu {
                 // The pictures are the guest's panel (--mode): the app lays the panel out by
                 // them, and the identity says what the guest was told to draw. A watch's stay the
                 // iPhone's, as its case is sized from the watch's own (PanelView, WatchCase).
-                if (device == Device.MAC) {
-                    int[] geom = Device.macPanelGeometry(c);
-                    Collections.addAll(cmd, "--mode", geom[0] + "x" + geom[1]);
+                if (mac != null) {
+                    Collections.addAll(cmd, "--mode", mac.mode());
                 } else if (display != null) {
                     Collections.addAll(cmd, "--mode", display.mode());
                 } else if (device != Device.WATCH) {

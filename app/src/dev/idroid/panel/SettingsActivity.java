@@ -210,6 +210,8 @@ public final class SettingsActivity extends Activity {
                     v -> chooseDisplay(prefs, display, false));
             // The default is worth knowing only while these still are; a choice just made says what it takes.
             ui.footer(screen, hint != null ? hint : getString(R.string.display_next_boot));
+        } else if (current == Device.MAC) {
+            macDisplay();
         }
         g = group(getString(R.string.panel_brightness));
         android.widget.SeekBar brightness = new android.widget.SeekBar(this);
@@ -298,6 +300,28 @@ public final class SettingsActivity extends Activity {
                     }, "switch device").start();
                 })
                 .show();
+    }
+
+    private void macDisplay() {
+        MacDisplay[] choices = Device.macPanelGeometry(this).choices();
+        if (choices.length < 2) return;
+        android.content.SharedPreferences prefs = getSharedPreferences(MacDisplay.PREFS, MODE_PRIVATE);
+        int selected = prefs.getInt(MacDisplay.SCALE, 100);
+        int checked = 0;
+        String[] labels = new String[choices.length];
+        for (int i = 0; i < choices.length; i++) {
+            MacDisplay d = choices[i];
+            if (d.percent == selected) checked = i;
+            labels[i] = d.percent + "% · " + d.width + " × " + d.height;
+        }
+        final int index = checked;
+        LinearLayout screen = group(getString(R.string.phone_display));
+        String name = getString(R.string.mac_resolution);
+        row(screen, name, labels[index], v -> ui.choose(name, labels, index, which -> {
+            prefs.edit().putInt(MacDisplay.SCALE, choices[which].percent).apply();
+            render();
+        }));
+        ui.footer(screen, getString(R.string.mac_resolution_detail));
     }
 
     private void chooseDisplay(android.content.SharedPreferences prefs, PhoneDisplay current, boolean zoom) {

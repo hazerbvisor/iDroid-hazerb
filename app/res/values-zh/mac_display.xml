@@ -1,0 +1,5 @@
+<!-- SPDX-License-Identifier: GPL-3.0-or-later -->
+<resources>
+    <string name="mac_resolution">macOS 分辨率</string>
+    <string name="mac_resolution_detail">下次启动 macOS 时生效。降低分辨率可减少渲染的像素，但会降低清晰度并缩小桌面空间。选择 100% 可恢复默认设置。</string>
+</resources>

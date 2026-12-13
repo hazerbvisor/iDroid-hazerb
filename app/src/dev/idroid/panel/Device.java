@@ -140,24 +140,13 @@ enum Device {
     }
 
     /** Landscape display geometry (w, h, ppi) for macOS matching this Android screen's aspect ratio. */
-    static int[] macPanelGeometry(Context c) {
+    static MacDisplay macPanelGeometry(Context c) {
         android.util.DisplayMetrics dm = new android.util.DisplayMetrics();
         android.hardware.display.DisplayManager dman = c.getSystemService(android.hardware.display.DisplayManager.class);
         android.view.Display disp = dman != null ? dman.getDisplay(android.view.Display.DEFAULT_DISPLAY) : null;
         if (disp != null) disp.getRealMetrics(dm);
         else dm = c.getResources().getDisplayMetrics();
-        int w = Math.max(dm.widthPixels, dm.heightPixels);
-        int h = Math.min(dm.widthPixels, dm.heightPixels);
-        if (w < 1280 || h < 720) { w = 1920; h = 1080; }
-        // Cap width at 2560 while keeping even dimensions and aspect ratio.
-        if (w > 2560) {
-            h = Math.round(h * (2560f / w));
-            w = 2560;
-        }
-        w &= ~1;
-        h &= ~1;
-        int ppi = dm.densityDpi >= 120 && dm.densityDpi <= 1000 ? dm.densityDpi : 416;
-        return new int[] {w, h, ppi};
+        return MacDisplay.from(dm.widthPixels, dm.heightPixels, dm.densityDpi);
     }
 
     /**

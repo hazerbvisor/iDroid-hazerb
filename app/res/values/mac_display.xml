@@ -1,0 +1,5 @@
+<!-- SPDX-License-Identifier: GPL-3.0-or-later -->
+<resources>
+    <string name="mac_resolution">macOS resolution</string>
+    <string name="mac_resolution_detail">Applies on the next macOS boot. Lower resolutions draw fewer pixels but reduce sharpness and desktop space. Choose 100% to restore the default.</string>
+</resources>

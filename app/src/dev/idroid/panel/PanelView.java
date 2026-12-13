@@ -206,8 +206,10 @@ final class PanelView extends SurfaceView implements SurfaceHolder.Callback, Pan
         watch = device == Device.WATCH;
         mac = device == Device.MAC;
         if (mac) {
-            int[] geom = Device.macPanelGeometry(context);
-            defaultAspect = (float) geom[0] / geom[1];
+            // A pending scale must not change input mapping on resume. The first actual
+            // frame supplies the running guest's exact aspect and size in layoutScreen().
+            MacDisplay panel = Device.macPanelGeometry(context);
+            defaultAspect = (float) panel.width / panel.height;
         } else {
             defaultAspect = device.aspect;
         }
