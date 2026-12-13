@@ -109,6 +109,30 @@ set, and the build says so, because those are the ones it then links. The APK wo
 with it the build script watches nothing of Xcode's, so the target directory the workflow keeps
 between runs is not built again on each runner.
 
+### macOS: testing stale or black rectangles
+
+With Mac selected, long-press the iDroid icon and open **Settings → macOS GPU compatibility**.
+This switch is off by default. Turning it on asks the GPU host for copied IOSurfaces
+(`--surface-ram 0`) instead of caching them in place. It changes neither the Vulkan driver
+nor whether Metal is enabled. Copies can cost frame time and memory. An explicit
+`--surface-ram` in `files/mac/gpu-host.args` takes precedence.
+
+For an A/B test, minimize and restore the same window several times in each mode. Before
+moving the pointer across a new patch, record whether the patch appears. Keep resolution
+and other settings the same. After changing the switch, save your work, force stop iDroid
+in Android settings and reopen it. Check `gpu-host.log` for `surfaces: copied (surface RAM
+0 MiB` and WindowServer GPU activity, not just a successful boot. Turn the switch off and
+restart the same way to restore automatic surface handling. If both runs report copied
+surfaces, the test did not compare the two paths.
+
+Host-side launch option checks (no firmware or Android SDK needed):
+
+```sh
+mkdir -p build/host/java-classes
+javac --release 8 -d build/host/java-classes app/src/dev/idroid/panel/GpuSurfaceMode.java tests/host/GpuSurfaceModeTest.java
+java -cp build/host/java-classes dev.idroid.panel.GpuSurfaceModeTest
+```
+
 ## The development boot
 
 ```sh

@@ -159,6 +159,9 @@
     <string name="settings_watch_charger_on">随手机充电，闲置时进入床头钟模式</string>
     <string name="settings_watch_charger_off">戴在手上，使用电池</string>
     <string name="settings_device_busy">正在下载或安装固件，请先暂停或等它完成。</string>
+    <string name="mac_copy_surfaces">macOS GPU 兼容模式</string>
+    <string name="mac_copy_surfaces_detail">如果屏幕上的黑块在指针移过后消失，可尝试此选项。保留 GPU 加速，改用复制图形缓冲区的方式，绘制速度可能会变慢。</string>
+    <string name="mac_copy_surfaces_restart">下次启动 macOS 时生效。请先保存工作，然后在安卓设置中强行停止 iDroid，再重新打开。</string>
     <string name="settings_turnip_mode">Turnip GPU 模式</string>
     <string name="settings_turnip_detail">%1$s · 下次启动时生效</string>
     <string name="settings_turnip_safe">安全模式（禁用 UBWC）</string>

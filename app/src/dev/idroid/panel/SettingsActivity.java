@@ -221,6 +221,14 @@ public final class SettingsActivity extends Activity {
         bar.leftMargin = bar.rightMargin = dp(16);
         bar.bottomMargin = dp(12);
         g.addView(brightness, bar);
+        if (current == Device.MAC) {
+            android.content.SharedPreferences prefs = getSharedPreferences("panel", MODE_PRIVATE);
+            LinearLayout gpu = group(null);
+            ui.switchRow(gpu, getString(R.string.mac_copy_surfaces), getString(R.string.mac_copy_surfaces_detail),
+                    prefs.getBoolean(GpuSurfaceMode.PREF, false),
+                    (button, checked) -> prefs.edit().putBoolean(GpuSurfaceMode.PREF, checked).apply());
+            ui.footer(gpu, getString(R.string.mac_copy_surfaces_restart));
+        }
         if (Gpu.carriesTurnip(this)) {
             Gpu.TurnipMode mode = Gpu.TurnipMode.current(this);
             LinearLayout gpu = group(null);
