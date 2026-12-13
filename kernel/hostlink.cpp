@@ -2,6 +2,7 @@
 
 #include "signals.h"
 #include "hostlink.h"
+#include "panel_frame.h"
 
 #include <arpa/inet.h>
 #include <fcntl.h>
@@ -29,9 +30,6 @@
 #include <cstring>
 #include <mutex>
 #include <string>
-#ifdef __aarch64__
-#include <arm_neon.h>
-#endif
 #include <ctime>
 #include <vector>
 
@@ -176,74 +174,15 @@ uint64_t now_ms() {
   return static_cast<uint64_t>(ts.tv_sec) * 1000 + static_cast<uint64_t>(ts.tv_nsec) / 1000000;
 }
 
-// Reads the picture into `out` as RGBA. Returns a hash of it, or 0 if there is none.
-uint64_t scan(std::vector<uint8_t>* out, uint32_t* width, uint32_t* height) {
+// A changed panel picture, ready to send after dropping the front-buffer hold.
+bool scan(PanelFrame* frame) {
   auto lock = g_scanout_lock.load();
   auto unlock = g_scanout_unlock.load();
   Picture p;
-  if (!lock || !unlock || !lock(&p)) return 0;
-  out->resize(static_cast<size_t>(p.width) * p.height * 4);
-  uint8_t* d = out->data();
-  constexpr uint64_t kPrime = 0x100000001b3ull;
-  uint64_t h0 = 0xcbf29ce484222325ull ^ (static_cast<uint64_t>(p.width) << 32 | p.height);
-  uint64_t h1 = 0x9e3779b97f4a7c15ull ^ h0;
-  uint64_t h2 = 0xbf58476d1ce4e5b9ull ^ h1;
-  uint64_t h3 = 0x94d049bb133111ebull ^ h2;
-#ifdef __aarch64__
-  const uint8x16_t kSwiz = {2, 1, 0, 3, 6, 5, 4, 7, 10, 9, 8, 11, 14, 13, 12, 15};
-  const uint8x16_t kAlpha = {0, 0, 0, 0xff, 0, 0, 0, 0xff, 0, 0, 0, 0xff, 0, 0, 0, 0xff};
-#endif
-  for (uint32_t y = 0; y < p.height; ++y) {
-    const uint8_t* s = p.pixels + y * p.bytes_per_row;
-    if (p.rgba16f) {
-      for (uint32_t x = 0; x < p.width; ++x, s += 8, d += 4) {
-        __fp16 ch[4];
-        memcpy(ch, s, sizeof ch);
-        for (int c = 0; c < 3; ++c) {
-          float v = ch[c];
-          d[c] = v > 0 ? (v >= 1 ? 255 : static_cast<uint8_t>(v * 255 + 0.5f)) : 0;
-        }
-        d[3] = 0xff;
-        uint32_t px;
-        memcpy(&px, d, 4);
-        h0 = (h0 ^ px) * kPrime;
-      }
-      continue;
-    }
-    uint32_t x = 0;
-#ifdef __aarch64__
-    for (; x + 16 <= p.width; x += 16, s += 64, d += 64) {
-      uint8x16_t v0 = vld1q_u8(s);
-      uint8x16_t v1 = vld1q_u8(s + 16);
-      uint8x16_t v2 = vld1q_u8(s + 32);
-      uint8x16_t v3 = vld1q_u8(s + 48);
-      vst1q_u8(d, vorrq_u8(vqtbl1q_u8(v0, kSwiz), kAlpha));
-      vst1q_u8(d + 16, vorrq_u8(vqtbl1q_u8(v1, kSwiz), kAlpha));
-      vst1q_u8(d + 32, vorrq_u8(vqtbl1q_u8(v2, kSwiz), kAlpha));
-      vst1q_u8(d + 48, vorrq_u8(vqtbl1q_u8(v3, kSwiz), kAlpha));
-      uint64x2_t q0 = veorq_u64(vreinterpretq_u64_u8(v0), vreinterpretq_u64_u8(v2));
-      uint64x2_t q1 = veorq_u64(vreinterpretq_u64_u8(v1), vreinterpretq_u64_u8(v3));
-      h0 = (h0 ^ vgetq_lane_u64(q0, 0)) * kPrime;
-      h1 = (h1 ^ vgetq_lane_u64(q0, 1)) * kPrime;
-      h2 = (h2 ^ vgetq_lane_u64(q1, 0)) * kPrime;
-      h3 = (h3 ^ vgetq_lane_u64(q1, 1)) * kPrime;
-    }
-#endif
-    for (; x < p.width; ++x, s += 4, d += 4) {
-      uint32_t px;
-      memcpy(&px, s, 4);
-      h0 = (h0 ^ px) * kPrime;
-      d[0] = s[2];
-      d[1] = s[1];
-      d[2] = s[0];
-      d[3] = 0xff;
-    }
-  }
+  if (!lock || !unlock || !lock(&p)) return false;
+  const bool changed = frame->update(p);
   unlock();
-  *width = p.width;
-  *height = p.height;
-  uint64_t hash = h0 ^ (h1 * 0x9e3779b97f4a7c15ull) ^ (h2 * 0xbf58476d1ce4e5b9ull) ^ (h3 * 0x94d049bb133111ebull);
-  return hash ? hash : 1;
+  return changed;
 }
 
 // One client, on a thread of its own: it gets the picture as it is now, then every change of
@@ -259,8 +198,8 @@ void* serve_client(void* arg) {
   pthread_mutex_unlock(&g_lock);
   pthread_t reader;
   create_host_thread(&reader, nullptr, touch_main, &client);
-  std::vector<uint8_t> out;
-  uint64_t sent_hash = 0, scanned_at = 0;
+  PanelFrame frame;
+  uint64_t scanned_at = 0;
   int sent_power = -1;
   uint32_t sent_sensor_us[kSensors + 1] = {};  // a new client samples nothing
   auto sensor_changed = [&]() {
@@ -305,15 +244,12 @@ void* serve_client(void* arg) {
     pthread_mutex_unlock(&g_lock);
     if (skip) continue;
     scanned_at = now_ms();
-    uint32_t w = 0, h = 0;
-    uint64_t hash = scan(&out, &w, &h);
-    if (!hash || hash == sent_hash) continue;  // nothing to show, or the same picture again
-    sent_hash = hash;
+    if (!scan(&frame)) continue;
     hdr[0] = kFrameMagic;
-    hdr[1] = w;
-    hdr[2] = h;
+    hdr[1] = frame.width;
+    hdr[2] = frame.height;
     hdr[3] = seen;
-    if (!write_all(fd, hdr, sizeof hdr) || !write_all(fd, out.data(), out.size())) break;
+    if (!write_all(fd, hdr, sizeof hdr) || !write_all(fd, frame.pixels.data(), frame.pixels.size())) break;
   }
   shutdown(fd, SHUT_RDWR);
   pthread_join(reader, nullptr);
