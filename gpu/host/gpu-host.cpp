@@ -2880,28 +2880,41 @@ class Host {
         }
       }
     }
+    uint32_t download_status = RGFX_STATUS_OK;
     if (written && result == kIOReturnSuccess) {
       RgfxSurfaceDownload download = {};
       download.header.type = RGFX_CMD_SURFACE_DOWNLOAD;
       download.block_offset = offset;
       std::vector<uint8_t> reply;
       result = post(bytes_of(download), RGFX_EVT_COMPLETE, &reply, nullptr, [&] { return peer_gone(fd); });
-      if (result == kIOReturnSuccess && status_of(reply) != RGFX_STATUS_OK && ++surface_downloads_refused_ <= 8)
-        say("surface %u: the device's copy was not written to its pages (status %u)", surface, status_of(reply));
+      if (result == kIOReturnSuccess) download_status = status_of(reply);
     }
     hold.lock();
+    if (download_status != RGFX_STATUS_OK) {
+      if (++surface_downloads_refused_ <= 8)
+        say("surface %u: the device's copy was not written to its pages (status %u)", surface, download_status);
+      // A reply is not necessarily a copy. Keep a read-only lock dirty for the next read,
+      // without another wait here. For a writer, ikernel still lets the CPU change the pages:
+      // publish that generation as before rather than overwrite its edits with a later retry.
+      if (read_only) result = kIOReturnInternalError;
+    }
     auto it = surfaces_.find(surface);
     if (it != surfaces_.end() && it->second.serial == serial) {  // (not another block of the surface's since)
       SurfaceBlock& now = it->second;
       now.syncing = false;
       if (result == kIOReturnSuccess) {
-        if (written) ++surface_downloads_;
-        // The writes waited for are done with.
-        now.writes.erase(std::remove_if(now.writes.begin(), now.writes.end(),
-                                        [&](const auto& w) {
-                                          return std::find(writes.begin(), writes.end(), w) != writes.end();
-                                        }),
-                         now.writes.end());
+        if (written && download_status == RGFX_STATUS_OK) ++surface_downloads_;
+        // No write posted since the snapshot: only retirements could have changed the list.
+        // Avoid a quadratic search under surface_lock_ in this common case.
+        if (!now.written) {
+          now.writes.clear();
+        } else {
+          now.writes.erase(std::remove_if(now.writes.begin(), now.writes.end(),
+                                          [&](const auto& w) {
+                                            return std::find(writes.begin(), writes.end(), w) != writes.end();
+                                          }),
+                           now.writes.end());
+        }
         if (!read_only) store64(region_ + now.offset + kSurfaceGenAt, ++now.cpu_gen);
       } else if (written) {
         now.written = true;
