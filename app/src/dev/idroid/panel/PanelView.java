@@ -121,7 +121,7 @@ final class PanelView extends SurfaceView implements SurfaceHolder.Callback, Pan
     private static final long READY_AT_LATEST_MS = 120_000;
     /** A watch's system has nothing of ours in it to say so: it is taken to be up this long after it is there. */
     private static final long WATCH_READY_MS = 45_000;
-    /** macOS fades in as soon as WindowServer draws its first frame, or after this fallback. */
+    /** macOS reveals WindowServer's first picture without waiting for the mobile boot animation. */
     private static final long MAC_READY_MS = 12_000;
     private final long readyAtLatest;
     /**
@@ -133,6 +133,7 @@ final class PanelView extends SurfaceView implements SurfaceHolder.Callback, Pan
     private final Object lock = new Object();
     private Bitmap frame;              // guarded by lock
     private boolean surfaceReady;      // guarded by lock
+    private long macLayerBaseline;      // guarded by lock: native frame count before this layer
     private volatile boolean panelOn = true;
     private BootStats stats;
     private long linkBaseline;
@@ -263,7 +264,12 @@ final class PanelView extends SurfaceView implements SurfaceHolder.Callback, Pan
     }
 
     void setLink(PanelLink link) {
-        synchronized (lock) { this.link = link; }
+        synchronized (lock) {
+            this.link = link;
+            // A new Mac link sends its own first picture, even for an idle desktop.
+            // Do not reveal a former session's bitmap while waiting for it.
+            if (mac) frame = null;
+        }
         onConnection(link, false);
     }
 
@@ -328,6 +334,8 @@ final class PanelView extends SurfaceView implements SurfaceHolder.Callback, Pan
     @Override
     public void surfaceCreated(SurfaceHolder holder) {
         synchronized (lock) {
+            // DisplayLink.frames() is process-wide, including the previous Activity.
+            if (mac) macLayerBaseline = DisplayLink.frames();
             surfaceReady = true;
             downSince = SystemClock.uptimeMillis();  // nobody saw how long it has been down
         }
@@ -676,6 +684,12 @@ final class PanelView extends SurfaceView implements SurfaceHolder.Callback, Pan
         layoutScreen(getWidth(), getHeight());
     }
 
+    /** First picture on a new GPU layer, or a size change. The intro may no longer be ticking. */
+    void onLayerPicture() {
+        layoutByFrameSize();
+        if (mac) draw();
+    }
+
     /** Keeps the picture moving while the animation tells its story or fades, or may soon start. */
     private void keepMoving() {
         boolean moving;
@@ -704,6 +718,10 @@ final class PanelView extends SurfaceView implements SurfaceHolder.Callback, Pan
         if (!up(now)) {
             splashFade = 0;
             if (splashStart == 0 && now - downSince >= SPLASH_AFTER_MS) splashStart = now;
+        } else if (mac) {
+            // A static desktop may send exactly one frame after the intro stopped
+            // ticking. Show it in this draw, not on a second frame or the timeout.
+            splashStart = splashFade = 0;
         } else if (splashStart != 0) {
             if (splashFade == 0 && homeShown(now) && now - splashStart >= (long) (BootAnimation.INTRO * 1000))
                 splashFade = now;
@@ -727,7 +745,8 @@ final class PanelView extends SurfaceView implements SurfaceHolder.Callback, Pan
 
     /** iOS is there with its Home Screen (or should be by now). Holds lock. */
     private boolean up(long now) {
-        if (mac) return connected && (DisplayLink.frames() + linkFrames > 0 || now - connectedAt >= readyAtLatest);
+        if (mac) return connected && (frame != null || DisplayLink.frames() > macLayerBaseline
+                || now - connectedAt >= readyAtLatest);
         return connected && (ready || now - connectedAt >= readyAtLatest);
     }
 
@@ -775,9 +794,10 @@ final class PanelView extends SurfaceView implements SurfaceHolder.Callback, Pan
     // ---- the link (its reader thread) ----
 
     @Override
-    public void onFrame(int width, int height, ByteBuffer pixels) {
+    public void onFrame(PanelLink source, int width, int height, ByteBuffer pixels) {
         boolean resized = false;
         synchronized (lock) {
+            if (source != link) return;  // a final read from a stopped link
             if (frame == null || frame.getWidth() != width || frame.getHeight() != height) {
                 frame = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888);
                 resized = true;

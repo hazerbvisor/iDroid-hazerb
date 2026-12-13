@@ -40,7 +40,7 @@ final class PanelLink {
 
     interface Listener {
         /** A frame: width * height RGBA pixels in `pixels` (valid until the call returns). */
-        void onFrame(int width, int height, ByteBuffer pixels);
+        void onFrame(PanelLink source, int width, int height, ByteBuffer pixels);
         void onPower(boolean on);
         /** How often iOS draws at most, a second: what this screen should refresh at. */
         void onRefreshRate(int hz);
@@ -197,7 +197,7 @@ final class PanelLink {
                         if (pixels == null || pixels.capacity() != size) pixels = ByteBuffer.allocate(size);
                         in.readFully(pixels.array(), 0, size);
                         pixels.rewind();
-                        listener.onFrame(a, b, pixels);
+                        listener.onFrame(this, a, b, pixels);
                     } else {
                         throw new IOException("unexpected message " + Integer.toHexString(magic));
                     }

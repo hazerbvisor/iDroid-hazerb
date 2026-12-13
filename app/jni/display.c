@@ -659,6 +659,8 @@ JNIEXPORT void JNICALL Java_dev_idroid_panel_DisplayLink_setSurface(JNIEnv* env,
     g_layer = calloc(1, sizeof *g_layer);
     g_layer->control = control;
     g_layer->holds = 1;
+    // A replacement layer needs its first-picture callback even at the same dimensions.
+    g_size_changed = 1;
   }
   g_rate_set = 0;  // a new layer has no rate yet
   g_on_screen = 0;

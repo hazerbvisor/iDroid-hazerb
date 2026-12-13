@@ -69,7 +69,7 @@ final class DisplayLink {
      */
     private static void onFrameSize() {
         PanelView view = owner;
-        if (view != null) view.post(view::layoutByFrameSize);
+        if (view != null) view.post(view::onLayerPicture);
     }
 
     /** How many pictures a second the layer gets at most: what it asks the screen to refresh at. */
