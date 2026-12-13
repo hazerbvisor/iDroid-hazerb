@@ -7,7 +7,9 @@
 
 #include <dirent.h>
 #include <fcntl.h>
+#include <sys/ioctl.h>
 #include <sys/syscall.h>
+#include <termios.h>
 #include <unistd.h>
 
 #include <cerrno>
@@ -17,6 +19,30 @@
 
 namespace idroid::bsd_fd {
 namespace d = idroid::darwin;
+
+int tty_queue_ioctl(int fd, uint32_t request, int32_t& value) {
+  int result;
+  switch (request) {
+    case kTtyFlush: {
+      // Darwin sys/fcntl.h FREAD=1, FWRITE=2. Zero requests both queues.
+      // These are a bit mask, not Linux's TC*FLUSH selector numbers.
+      int queues = value == 0 ? 3 : (value & 3);
+      if (!queues) return isatty(fd) ? 0 : d::err(errno);
+      result = tcflush(fd, queues == 1 ? TCIFLUSH : queues == 2 ? TCOFLUSH : TCIOFLUSH);
+      break;
+    }
+    case kTtyOutQ:
+      // Linux sockets share the TIOCOUTQ number. Do not treat those as terminals.
+      if (!isatty(fd)) return d::err(errno);
+      result = ioctl(fd, TIOCOUTQ, &value);
+      break;
+    case 0x2000745eu: result = tcdrain(fd); break;         // TIOCDRAIN
+    case 0x2000746fu: result = tcflow(fd, TCOOFF); break;  // TIOCSTOP
+    case 0x2000746eu: result = tcflow(fd, TCOON); break;   // TIOCSTART
+    default: return -1;
+  }
+  return result == 0 ? 0 : d::err(errno);
+}
 
 int64_t getdirentries64(int fd, uint8_t* out, size_t cap, int64_t* base, int* err) {
   // Where the block starts: XNU's getdirentries_common returns loff, the offset before

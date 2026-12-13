@@ -1457,6 +1457,18 @@ Sys bsd(Ctx& c, int n, const uint64_t* a) {
         if (hpgrp <= 0) return Sys::fail(d::EPERM_);
         return host(ioctl(fd, 0x5410u, &hpgrp));
       }
+      if ((req & 0xff00u) == ('t' << 8)) {
+        int32_t value = 0;
+        if (req == bsd_fd::kTtyFlush && !copy_in(&value, a[2], sizeof value))
+          return Sys::fail(d::EFAULT_);
+        int err = bsd_fd::tty_queue_ioctl(fd, req, value);
+        if (err > 0) return Sys::fail(err);
+        if (err == 0) {
+          if (req == bsd_fd::kTtyOutQ && !copy_out(a[2], &value, sizeof value))
+            return Sys::fail(d::EFAULT_);
+          return Sys::ok();
+        }
+      }
       Sys net_res;
       if (net_ioctl(fd, req, a[2], &net_res)) return net_res;
       switch (req) {

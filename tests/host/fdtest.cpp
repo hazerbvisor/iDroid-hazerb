@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-// Host test of getdirentries64 (kernel/bsd_fd.cpp): the entries come back as Darwin's
+// Host tests of terminal queues and getdirentries64 (kernel/bsd_fd.cpp): the entries come back as Darwin's
 // struct dirent (64-bit inode), and basep is the offset the block starts at. XNU's
 // getdirentries_common returns loff, the offset before the read
 // (getdirentries(2): "the position of the block read"), and libc fixes its telldir
@@ -9,7 +9,10 @@
 //   scripts/test-host.sh
 #include <dirent.h>
 #include <fcntl.h>
+#include <poll.h>
+#include <sys/socket.h>
 #include <sys/stat.h>
+#include <termios.h>
 #include <unistd.h>
 
 #include <cstdarg>
@@ -78,7 +81,72 @@ static int64_t getdents(int fd, uint8_t* buf, size_t cap, int64_t* base, int* er
   return bsd_fd::getdirentries64(fd, buf, cap, base, err);
 }
 
+// Run the Darwin requests used by Terminal clients against a real host PTY.
+// Both ends are nonblocking so a broken flush or flow-control mapping cannot hang a read.
+static void terminal_queues() {
+  int master = posix_openpt(O_RDWR | O_NOCTTY | O_NONBLOCK);
+  char slave_name[128];
+  if (master < 0 || grantpt(master) || unlockpt(master) ||
+      ptsname_r(master, slave_name, sizeof slave_name)) {
+    check(false, "open test PTY");
+    if (master >= 0) close(master);
+    return;
+  }
+  int slave = open(slave_name, O_RDWR | O_NOCTTY | O_NONBLOCK);
+  auto set_raw = [](int fd) {
+    termios t{};
+    if (tcgetattr(fd, &t)) return false;
+    cfmakeraw(&t);
+    return tcsetattr(fd, TCSANOW, &t) == 0;
+  };
+  if (slave < 0 || !set_raw(slave)) {
+    check(false, "set raw PTY");
+    if (slave >= 0) close(slave);
+    close(master);
+    return;
+  }
+  using bsd_fd::tty_queue_ioctl;
+  auto input = [&] {
+    pollfd p{slave, POLLIN, 0};
+    return write(master, "x", 1) == 1 && poll(&p, 1, 1000) == 1 && (p.revents & POLLIN);
+  };
+  char byte;
+  int32_t value = 2;
+  check(input() && tty_queue_ioctl(slave, 0x80047410, value) == 0 &&
+        read(slave, &byte, 1) == 1 && byte == 'x', "TCOFLUSH preserves pending input");
+  auto input_flushed = [&](int32_t mask) {
+    return input() && tty_queue_ioctl(slave, 0x80047410, mask) == 0 &&
+           read(slave, &byte, 1) == -1 && errno == EAGAIN;
+  };
+  check(input_flushed(1), "TCIFLUSH drops pending input");
+  check(input_flushed(3), "TCIOFLUSH drops pending input");
+  check(input_flushed(0), "TIOCFLUSH zero selects both queues");
+  check(tty_queue_ioctl(slave, 0x2000745e, value) == 0, "tcdrain on PTY");
+  value = -1;
+  check(tty_queue_ioctl(slave, 0x40047473, value) == 0 && value == 0, "TIOCOUTQ after drain");
+  check(tty_queue_ioctl(slave, 0x2000746f, value) == 0 &&
+        write(slave, "y", 1) == -1 && errno == EAGAIN, "TIOCSTOP suspends output");
+  check(tty_queue_ioctl(slave, 0x2000746e, value) == 0 &&
+        write(slave, "y", 1) == 1, "TIOCSTART resumes output");
+  check(tty_queue_ioctl(slave, 0x20007411, value) == -1, "unhandled tty request falls through");
+  check(tty_queue_ioctl(-1, 0x2000745e, value) == darwin::EBADF_, "tcdrain bad descriptor");
+  close(slave);
+  close(master);
+
+  int pair[2];
+  if (socketpair(AF_UNIX, SOCK_STREAM, 0, pair)) {
+    check(false, "open test socketpair");
+    return;
+  }
+  value = -1;
+  check(tty_queue_ioctl(pair[0], 0x40047473, value) == darwin::ENOTTY_ && value == -1,
+        "TIOCOUTQ rejects non-tty even when Linux supports it on sockets");
+  close(pair[0]);
+  close(pair[1]);
+}
+
 int main() {
+  terminal_queues();
   const char* tmp = getenv("TMPDIR");
   if (!tmp || !*tmp) tmp = access("/data/local/tmp", W_OK) == 0 ? "/data/local/tmp" : "/tmp";
   char root[512];
