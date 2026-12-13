@@ -59,6 +59,29 @@ scripts/build-apk.sh
 > builds use your local keystore; if you distribute a modified build, change the app name,
 > package name, and icon as required by [TRADEMARKS.md](../TRADEMARKS.md).
 
+### Hazerb Lab: optional side-by-side test build
+
+After building the components above (including `gpu-host` and the macOS Metal bundle
+for GPU tests), run:
+
+```sh
+HAZERB_TEST=1 scripts/build-apk.sh
+```
+
+The result is `build/apk-hazerb/hazerb-lab.apk` (`dev.hazerb.panel`), **not** an update
+to the official app. The profile stages a copy of the app under `build/apk-hazerb/`
+with its own launcher, provider, GPU socket and default panel/audio pair (27142/27143).
+A custom `--panel-port` in this app's `ikernel.args` still takes precedence.
+Keep `build/hazerb-test.keystore` private and reuse it for later local test builds.
+This is a debug key, not for release signing. The normal build and APK workflow do
+not opt in.
+
+Leave the official installation and its data intact. Hazerb Lab has separate Android
+storage; it needs its own guest setup, not a migration. Save your work and stop the
+other guest first. Do **not** run `scripts/demo.sh` for this build: it targets the
+official package. Check the package ID before installing. To test staging without
+a signing key, SDK or firmware, run `python3 tests/host/test_hazerb_profile.py`.
+
 ## Deploying from a computer (`scripts/demo.sh`)
 
 ```sh
