@@ -5,7 +5,9 @@ package dev.idroid.panel;
 import android.app.Activity;
 import android.os.Build;
 import android.os.Bundle;
+import android.view.InputDevice;
 import android.view.KeyEvent;
+import android.view.MotionEvent;
 import android.view.View;
 import android.view.WindowInsets;
 import android.view.WindowInsetsController;
@@ -222,6 +224,18 @@ public final class MainActivity extends Activity {
     private void takeBack() {
         getOnBackInvokedDispatcher().registerOnBackInvokedCallback(OnBackInvokedDispatcher.PRIORITY_DEFAULT,
                 this::backUnseen);
+    }
+
+    /** Let Android controls (including the scrolling shortcut strip) handle the event first. */
+    @Override
+    public boolean onGenericMotionEvent(MotionEvent e) {
+        if (mac && e.getActionMasked() == MotionEvent.ACTION_SCROLL
+                && (e.isFromSource(InputDevice.SOURCE_MOUSE) || e.isFromSource(InputDevice.SOURCE_MOUSE_RELATIVE)
+                    || e.isFromSource(InputDevice.SOURCE_TOUCHPAD))
+                && panel != null && panel.showsIos() && link != null
+                && link.desktopScroll(e.getAxisValue(MotionEvent.AXIS_HSCROLL),
+                                      e.getAxisValue(MotionEvent.AXIS_VSCROLL))) return true;
+        return super.onGenericMotionEvent(e);
     }
 
     @Override

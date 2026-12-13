@@ -1736,8 +1736,8 @@ void enqueue_key(HidService& d, uint32_t usage_page, uint32_t usage, bool down, 
   hid_enqueue(d, &q, sizeof q);
 }
 
-// A wheel's turn is a scroll event along y (a watch's Digital Crown: UIKit makes its wheel
-// event of one). The event's data is an axis event's: the three axes as 16.16 fixed point,
+// A wheel's turn is a scroll event along y (and x for desktop pointing devices).
+// The event's data is an axis event's: the three axes as 16.16 fixed point,
 // as IOHIDEventCreateScrollEvent of this firmware stores them.
 struct HidScrollEventData {  // IOHIDScrollEventData, 28 bytes
   uint32_t size, type, options;
@@ -1746,8 +1746,8 @@ struct HidScrollEventData {  // IOHIDScrollEventData, 28 bytes
 };
 static_assert(sizeof(HidScrollEventData) == 28);
 
-void wheel_from_host(HidService& d, float turn) {
-  if (!(turn > -4096.f && turn < 4096.f)) return;
+void wheel_from_host(HidService& d, float turn, float horizontal = 0.f) {
+  if (!(turn > -4096.f && turn < 4096.f && horizontal > -4096.f && horizontal < 4096.f)) return;
   struct {
     HidEventHeader h;
     HidScrollEventData e;
@@ -1757,6 +1757,7 @@ void wheel_from_host(HidService& d, float turn) {
   q.h.event_count = 1;
   q.e.size = sizeof q.e;
   q.e.type = 6;  // scroll
+  q.e.x = static_cast<int32_t>(horizontal * 65536.f);
   q.e.y = static_cast<int32_t>(turn * 65536.f);
   hid_enqueue(d, &q, sizeof q);
 }
@@ -2080,6 +2081,9 @@ void input_from_host(const hostlink::Input& in) {
                         : nullptr;
     if (!d) d = hid_service_for(kUsagePageConsumer, kUsageConsumerControl);
     if (d) enqueue_key(*d, page, usage, in.b != 0);
+  } else if (in.kind == hostlink::Input::kPointerScroll) {
+    // macOS has a consumer device for buttons too. Scroll on the same trackpad as a two-finger swipe.
+    if (auto* p = hid_service_for(kUsagePageGenericDesktop, kUsagePointer)) wheel_from_host(*p, in.y, in.x);
   } else if (in.kind == hostlink::Input::kWheel) {
     HidService* d = hid_service_for(kUsagePageConsumer, kUsageConsumerControl);
     if (!d) d = hid_service_for(kUsagePageGenericDesktop, kUsagePointer);

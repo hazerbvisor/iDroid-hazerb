@@ -24,8 +24,8 @@
 //     without their times iOS sees them bunched, and a finger's speed is taken from the
 //     times. 0, and a client that never says: each happened when it arrived;
 //   a button change: u32 'IDKY', u32 HID usage page, u32 usage, u32 down, u32 0;
-//   a wheel's turn: u32 'IDCR', f32 how far (a watch's Digital Crown: positive scrolls
-//     down, in the units of a scroll event, about a point each), then zeros;
+//   a wheel's turn: u32 'IDCR', f32 y (positive down), f32 x (positive right), u32
+//     target (0: Crown, y only as before; 1: desktop pointer), u32 0, in scroll points;
 //   a motion sensor's sample: u32 'IDSN', u32 sensor (as 'IDSR'), f32 x, f32 y, f32 z, in
 //     iOS's terms: the device's axes (x to the right, y to the top of the screen, z out of
 //     it), and g (the phone lying face up reads z -1), radians a second (counterclockwise
@@ -83,10 +83,10 @@ enum Sensor : int { kAccelerometer = 1, kGyro = 2, kMagnetometer = 3, kDeviceMot
 inline constexpr int kSensors = 5;
 
 struct Input {
-  enum Kind : uint32_t { kTouch, kKey, kDisconnected, kWheel, kSensor, kDeviceMotion } kind;
+  enum Kind : uint32_t { kTouch, kKey, kDisconnected, kWheel, kSensor, kDeviceMotion, kPointerScroll } kind;
   int source;  // panel connection that owns the contact until lift or disconnect
   uint32_t a, b;  // touch: finger, phase; key: usage page << 16 | usage, down; sensor: Sensor
-  float x, y, z;  // touch: x, y; wheel: y, how far; sensor: x, y, z
+  float x, y, z;  // touch: x, y; wheel: y; pointer scroll: x, y; sensor: x, y, z
   float motion[10];  // device motion: attitude x, y, z, w, rotation rate, user acceleration
   uint64_t time_ns;  // touch, sensor, device motion: when, on the host's monotonic clock (0: now)
 };

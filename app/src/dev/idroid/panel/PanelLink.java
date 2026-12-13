@@ -23,7 +23,6 @@ final class PanelLink {
     static final int POWER = 0x57504449;  // 'IDPW': also the first thing a server sends
     private static final int TOUCH = 0x43544449;  // 'IDTC'
     private static final int KEY = 0x594B4449;    // 'IDKY'
-    private static final int WHEEL = 0x52434449;  // 'IDCR'
     private static final int TIME = 0x4D544449;   // 'IDTM'
     private static final int NO_PICTURES = 0x504E4449;  // 'IDNP'
     private static final int SENSOR_RATE = 0x52534449;  // 'IDSR'
@@ -152,7 +151,14 @@ final class PanelLink {
 
     /** A wheel's turn (a watch's Digital Crown), in a scroll event's units: positive scrolls down. */
     void wheel(float turn) {
-        send(packet(WHEEL).putFloat(turn).putInt(0).putInt(0).putInt(0));
+        send(PanelWheel.crown(turn));
+    }
+
+    boolean desktopScroll(float horizontal, float vertical) {
+        ByteBuffer scroll = PanelWheel.desktop(horizontal, vertical);
+        if (scroll == null) return false;
+        send(scroll);
+        return true;
     }
 
     private static ByteBuffer packet(int magic) {
