@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 package dev.idroid.panel;
 
-import java.io.File;
 import java.io.IOException;
 import java.util.Enumeration;
 import java.util.function.LongSupplier;
@@ -33,22 +32,18 @@ final class IpaSpace {
     }
 
     /** A lower bound from the central directory, when readable. Never buffer an entire IPA to obtain it. */
-    static long payloadBytes(File file) {
-        try (ZipFile archive = new ZipFile(file)) {
-            Enumeration<? extends ZipEntry> it = archive.entries();
-            long bytes = 0;
-            while (it.hasMoreElements()) {
-                ZipEntry e = it.nextElement();
-                if (e.isDirectory() || !e.getName().startsWith("Payload/")) continue;
-                long size = e.getSize();
-                if (size < 0) return 0;
-                if (size > Long.MAX_VALUE - bytes) return Long.MAX_VALUE;
-                bytes += size;
-            }
-            return bytes;
-        } catch (IOException | RuntimeException unavailable) {
-            return 0;  // some providers do not allow reopening a descriptor for random access
+    static long payloadBytes(ZipFile archive) {
+        Enumeration<? extends ZipEntry> it = archive.entries();
+        long bytes = 0;
+        while (it.hasMoreElements()) {
+            ZipEntry e = it.nextElement();
+            if (e.isDirectory() || !e.getName().startsWith("Payload/")) continue;
+            long size = e.getSize();
+            if (size < 0) return 0;
+            if (size > Long.MAX_VALUE - bytes) return Long.MAX_VALUE;
+            bytes += size;
         }
+        return bytes;
     }
 
     void check(long bytes) throws Full {

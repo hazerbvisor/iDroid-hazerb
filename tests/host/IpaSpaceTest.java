@@ -5,6 +5,7 @@ import java.io.File;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.util.zip.ZipEntry;
+import java.util.zip.ZipFile;
 import java.util.zip.ZipOutputStream;
 
 public final class IpaSpaceTest {
@@ -33,7 +34,10 @@ public final class IpaSpaceTest {
                 zip.putNextEntry(new ZipEntry("Other/ignored"));
                 zip.write(new byte[5000]);
             }
-            long bytes = IpaSpace.payloadBytes(ipa);
+            long bytes;
+            try (ZipFile archive = new ZipFile(ipa)) {
+                bytes = IpaSpace.payloadBytes(archive);
+            }
             if (bytes != (2 << 20) + 10 || ipa.length() * 2 > available[0]) throw new AssertionError();
             rejected(() -> space.check(bytes), reserve + bytes);
             rejected(() -> space.check(Long.MAX_VALUE), Long.MAX_VALUE);
