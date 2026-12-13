@@ -51,7 +51,7 @@ final class Gpu {
      */
     static final String TURNIP = "libvulkan_freedreno.so";
     private static final String SHIM = "libidroid_vulkan.so";
-    /** Beside the root: the driver the last host that took a device had, "turnip" or "system". */
+    /** Beside the root: the last successful host's loader hint. Only confirmed Turnip goes first. */
     private static final String DRIVER = "gpu-driver";
 
     enum TurnipMode {
@@ -139,10 +139,11 @@ final class Gpu {
                 long from = log.length();
                 Process p = launch(cmd, dir, log, small);
                 // It listens once it has its device: a moment where there is one.
-                if (listens(p, log, from, SOCKET)) {
-                    Log.i(TAG, "the GPU's host is up (" + (turnip ? "Turnip" : "the device's driver")
+                GpuDriver loaded = listens(p, log, from, SOCKET, turnip);
+                if (loaded != null) {
+                    Log.i(TAG, "the GPU's host is up (" + loaded.label
                             + (small ? ", for the apps alone" : "") + ")");
-                    remember(c, home, turnip);
+                    remember(c, home, loaded);
                     List<String> o = options(c, home);
                     if (small) Collections.addAll(o, "--gpu-not", "backboardd");
                     return o;
@@ -186,10 +187,10 @@ final class Gpu {
                 Collections.addAll(cmd, "-v", SOCKET + "-probe");
                 long from = log.length();
                 Process p = launch(cmd, dir, log, pass == 1);
-                boolean up = listens(p, log, from, SOCKET + "-probe");
+                GpuDriver loaded = listens(p, log, from, SOCKET + "-probe", turnip);
                 boolean ended = end(p);
-                if (up) {
-                    remember(c, home, turnip);
+                if (loaded != null) {
+                    remember(c, home, loaded);
                     return pass == 1 ? Probe.APPS : Probe.YES;
                 }
                 if (!ended) { stuck = true; break; }
@@ -220,7 +221,8 @@ final class Gpu {
 
     static boolean carriesTurnip(Context c) {
         File libs = new File(c.getApplicationInfo().nativeLibraryDir);
-        return new File(libs, TURNIP).exists() && new File(libs, SHIM).exists();
+        return new File(libs, TURNIP).exists() && new File(libs, SHIM).exists()
+                && GpuDriver.canTryTurnip(new File("/dev/kgsl-3d0"));
     }
 
     /**
@@ -238,10 +240,10 @@ final class Gpu {
         return o;
     }
 
-    /** Records the driver that took the device, with this package's and this system's stamp. */
-    private static void remember(Context c, File home, boolean turnip) {
+    /** Records the successful host's loader route, with this package's and this system's stamp. */
+    private static void remember(Context c, File home, GpuDriver loaded) {
         if (home == null) return;
-        String record = (turnip ? "turnip" : "system") + "\n" + stamp(c) + "\n";
+        String record = loaded.record + "\n" + stamp(c) + "\n";
         try (OutputStream out = new FileOutputStream(new File(home, DRIVER))) {
             out.write(record.getBytes(java.nio.charset.StandardCharsets.UTF_8));
         } catch (IOException e) {
@@ -287,22 +289,22 @@ final class Gpu {
     }
 
     /**
-     * Whether the host listens on `socket` within 15 s, once it has its device, and is still
+     * The loader route if the host listens on `socket` within 15 s and is still
      * running then. A host that ends, even after saying it listens, or a driver the library
-     * refuses (which it says, and then ends), is no. `from`: the log's length before the host
+     * refuses (which it says, and then ends), returns null. `from`: the log's length before the host
      * started, so that only its own output counts, however fast it comes.
      */
-    private static boolean listens(Process p, File log, long from, String socket)
+    private static GpuDriver listens(Process p, File log, long from, String socket, boolean turnip)
             throws InterruptedException {
         String ready = "gpu-host: listening on " + socket + "\n";
         for (int i = 0; i < 150; i++) {
             // Its line first, then whether it runs: a host that ends after the line is no.
-            boolean said = says(log, from, ready);
-            if (!p.isAlive()) return false;
-            if (said) return true;
+            GpuDriver loaded = GpuDriver.ready(log, from, ready, turnip);
+            if (!p.isAlive()) return null;
+            if (loaded != null) return loaded;
             Thread.sleep(100);
         }
-        return false;
+        return null;
     }
 
     /**
@@ -445,18 +447,6 @@ final class Gpu {
     private static byte[] readAll(File f) throws IOException {
         try (InputStream in = new java.io.FileInputStream(f)) {
             return readAll(in);
-        }
-    }
-
-    /** Whether `log`, from byte `from` on (its first 64 KiB of that), says `what`. */
-    private static boolean says(File log, long from, String what) {
-        try (RandomAccessFile r = new RandomAccessFile(log, "r")) {
-            r.seek(Math.min(from, r.length()));
-            byte[] b = new byte[(int) Math.min(r.length() - r.getFilePointer(), 65536)];
-            r.readFully(b);
-            return new String(b, java.nio.charset.StandardCharsets.ISO_8859_1).contains(what);
-        } catch (IOException e) {
-            return false;
         }
     }
 }

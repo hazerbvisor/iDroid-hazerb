@@ -84,9 +84,23 @@ Where the device's own driver is below the floor and the package carries Turnip
 hooks and `libidroid_vulkan.so`, which `build-apk.sh` packs as native libraries), the host
 is started again with `--driver` on the package's library directory, and Turnip draws:
 the Adreno 740's case ([docs/gpu/adreno-740-turnip.md](../docs/gpu/adreno-740-turnip.md)).
-`files/gpu-driver` keeps which driver the last host took a device with, tried first at
-the next boot while the package and the system are the same (an update of either tries the
-device's own driver first again). The `driver` part needs Meson, Python's mako, packaging and pyyaml, flex,
+This build of Turnip requires KGSL (`src/freedreno/vulkan/tu_knl.cc` in the pinned Mesa).
+When `/dev/kgsl-3d0` is definitely absent, the app skips this fallback and hides Turnip GPU
+Mode. An inconclusive check keeps the old order. No SoC or Android version list is needed.
+`files/gpu-driver` keeps a loader hint for the next boot. Only a successful host with the
+shim's Turnip loader line puts Turnip first. Explicit system fallback, an unconfirmed loader,
+or an app or system update puts the device's own driver first. This does not report the
+physical device's Vulkan driver version.
+
+Test the app's loader selection without a device:
+
+```sh
+mkdir -p build/host/java-classes
+javac --release 8 -d build/host/java-classes app/src/dev/idroid/panel/GpuDriver.java tests/host/GpuDriverTest.java
+java -cp build/host/java-classes dev.idroid.panel.GpuDriverTest
+```
+
+The `driver` part needs Meson, Python's mako, packaging and pyyaml, flex,
 bison, glslangValidator and CMake; `TURNIP=FILE` takes a `libvulkan_freedreno.so` built elsewhere,
 with `TURNIP_NOTICES=FILE`, its notices (its Mesa, and the copyright notices and terms of what is
 built into it).
